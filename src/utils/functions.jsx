@@ -110,7 +110,10 @@ const useFunctions = () => {
           valid: true,
           response_code: data.response_code,
           msg: data.msg || data.response_message || "Discount code applied",
-          discount: data.discount ?? null
+          discount: data.discount ?? null,
+          // The API sends the dollar amount off the items subtotal; the cart needs it to show the real total
+          discountAmount: Math.max(0, parseFloat(data.discount_amount) || 0),
+          discountType: data.type || null
         }
       }
       // Invalid / rejected code

@@ -27,6 +27,7 @@ export default function CartModal({ isOpen, onClose }) {
   // Discount code: `discountCode` is the input, `appliedCode` is the validated code sent at checkout
   const [discountCode, setDiscountCode] = useState('');
   const [appliedCode, setAppliedCode] = useState('');
+  const [discountAmount, setDiscountAmount] = useState(0); // dollars off the items, from the API
   const [discountMsg, setDiscountMsg] = useState(null); // { type: 'success' | 'error', text }
   const [isApplyingCode, setIsApplyingCode] = useState(false);
   const [showDiscountField, setShowDiscountField] = useState(false); // collapsed by default
@@ -61,7 +62,9 @@ export default function CartModal({ isOpen, onClose }) {
   const shippingLine = deliveryMethod === 'pickup' ? 0
     : deliveryMethod === 'local_delivery' ? (localCost || 0)
     : (shipping.amount || 0);
-  const orderTotal = calculateTotal() + shippingLine;
+  // The code's dollar amount comes from the API; never let it take more than the items cost
+  const discountOff = Math.min(discountAmount, calculateTotal());
+  const orderTotal = calculateTotal() - discountOff + shippingLine;
 
   // Refresh cart prices whenever the cart opens: re-fetch current product/bundle data and
   // reconcile each line to the effective price (sale_price when on_sale, else price), so a
@@ -157,6 +160,33 @@ export default function CartModal({ isOpen, onClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, inAz, azZip, subtotal]);
 
+  // The amount off depends on the cart (and a minimum order may apply), so ask the API again whenever
+  // the items or quantities change. If the code stops qualifying it is dropped, with the reason shown.
+  const cartSig = cart.map((i) => `${i.id}|${i.heat_level}|${i.quantity}|${i.unit_price}`).join(',');
+  useEffect(() => {
+    if (!appliedCode || cart.length === 0) return undefined;
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      const result = await validateDiscountCode({ code: appliedCode, cart });
+      if (cancelled) return;
+      if (result.valid) {
+        setDiscountAmount(result.discountAmount || 0);
+        setDiscountMsg({
+          type: 'success',
+          text: result.discountAmount > 0 ? `You save $${result.discountAmount.toFixed(2)}` : (result.msg || 'Discount code applied')
+        });
+      } else {
+        setAppliedCode('');
+        setDiscountAmount(0);
+        setShowDiscountField(true);
+        setDiscountMsg({ type: 'error', text: result.msg || 'This discount code is no longer valid' });
+      }
+    }, 400);
+    return () => { cancelled = true; clearTimeout(t); };
+    // Only a change to the cart should re-check; applying a code sets its amount directly
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cartSig]);
+
   // If the chosen method stops being offered (zip edited, cart changed), fall back to standard
   useEffect(() => {
     if (deliveryMethod === 'pickup' && !pickupOffered) setDeliveryMethod('standard');
@@ -237,15 +267,21 @@ export default function CartModal({ isOpen, onClose }) {
 
     if (result.valid) {
       setAppliedCode(code);
-      setDiscountMsg({ type: 'success', text: result.msg || 'Discount code applied' });
+      setDiscountAmount(result.discountAmount || 0);
+      setDiscountMsg({
+        type: 'success',
+        text: result.discountAmount > 0 ? `You save $${result.discountAmount.toFixed(2)}` : (result.msg || 'Discount code applied')
+      });
     } else {
       setAppliedCode('');
+      setDiscountAmount(0);
       setDiscountMsg({ type: 'error', text: result.msg || 'This discount code is not valid' });
     }
   };
 
   const handleRemoveCode = () => {
     setAppliedCode('');
+    setDiscountAmount(0);
     setDiscountCode('');
     setDiscountMsg(null);
     setShowDiscountField(false);
@@ -567,6 +603,12 @@ export default function CartModal({ isOpen, onClose }) {
                     <div className="flex justify-between text-gp-light-green">
                       <span>Sale savings</span>
                       <span>−${saleSavings.toFixed(2)}</span>
+                    </div>
+                  )}
+                  {discountOff > 0.004 && (
+                    <div className="flex justify-between text-gp-light-green">
+                      <span>Discount ({appliedCode})</span>
+                      <span>−${discountOff.toFixed(2)}</span>
                     </div>
                   )}
                   <div className="flex justify-between">

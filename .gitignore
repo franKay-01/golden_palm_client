@@ -11,6 +11,8 @@
 *.md
 # production
 
+src/components/cartModal.discount.test.jsx
+
 /build
 inspo
 .claude
